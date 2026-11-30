@@ -17,35 +17,54 @@ use crate::model::{BlockSpec, BuildError, Diagnostic, Point, Provenance, Region,
 
 type R<T> = Result<T, BuildError>;
 
-fn apply(mut p: Point, transforms: &[Transform]) -> Point {
-    for t in transforms.iter().rev() {
-        p = t.apply_point(p);
-    }
-    p
+fn coordinate_error() -> BuildError {
+    Diagnostic::new("component_overflow", "geometry coordinates exceed signed 32-bit range", "<root>").into()
 }
 
-/// World bounding box of a local region: transform the corner cells, then
-/// take the half-open hull.
-fn world_box(region: &Region, transforms: &[Transform]) -> Region {
-    if transforms.is_empty() {
-        return *region;
+fn translated(p: Point, q: Point) -> R<Point> {
+    Ok(Point::new(p.x.checked_add(q.x).ok_or_else(coordinate_error)?,
+        p.y.checked_add(q.y).ok_or_else(coordinate_error)?,
+        p.z.checked_add(q.z).ok_or_else(coordinate_error)?))
+}
+
+fn apply(p: Point, transforms: &[Transform]) -> R<Point> {
+    use crate::model::Rotation;
+    let (mut x, mut y, mut z) = (i64::from(p.x), i64::from(p.y), i64::from(p.z));
+    for t in transforms.iter().rev() {
+        let (w, d) = (i64::from(t.source_size.x), i64::from(t.source_size.z));
+        let flip = |extent: i64, coordinate: i64| (extent - 1).checked_sub(coordinate).ok_or_else(coordinate_error);
+        (x, z) = match t.rotation {
+            Rotation::R0 => (x, z), Rotation::R90 => (flip(d, z)?, x),
+            Rotation::R180 => (flip(w, x)?, flip(d, z)?), Rotation::R270 => (z, flip(w, x)?),
+        };
+        x = x.checked_add(i64::from(t.translation.x)).ok_or_else(coordinate_error)?;
+        y = y.checked_add(i64::from(t.translation.y)).ok_or_else(coordinate_error)?;
+        z = z.checked_add(i64::from(t.translation.z)).ok_or_else(coordinate_error)?;
     }
+    Ok(Point::new(i32::try_from(x).map_err(|_| coordinate_error())?,
+        i32::try_from(y).map_err(|_| coordinate_error())?,
+        i32::try_from(z).map_err(|_| coordinate_error())?))
+}
+
+/// Transform corner cells into a half-open hull without expanding geometry.
+fn world_box(region: &Region, transforms: &[Transform]) -> R<Region> {
     let (lo, hi) = (region.min, region.max - Point::new(1, 1, 1));
     let mut min = Point::new(i32::MAX, i32::MAX, i32::MAX);
     let mut max = Point::new(i32::MIN, i32::MIN, i32::MIN);
     for x in [lo.x, hi.x] {
         for y in [lo.y, hi.y] {
             for z in [lo.z, hi.z] {
-                let c = apply(Point::new(x, y, z), transforms);
+                let c = apply(Point::new(x, y, z), transforms)?;
                 min = Point::new(min.x.min(c.x), min.y.min(c.y), min.z.min(c.z));
                 max = Point::new(max.x.max(c.x), max.y.max(c.y), max.z.max(c.z));
             }
         }
     }
-    Region { min, max: max + Point::new(1, 1, 1) }
+    Ok(Region { min, max: translated(max, Point::new(1, 1, 1))? })
 }
 
 struct Lowerer {
+    root: Region,
     blocks: BlockTable,
     /// (source spec address, transform stack address) -> world block.
     rotated: FxHashMap<(usize, usize), BlockId>,
@@ -78,12 +97,30 @@ impl Lowerer {
     }
 
     fn lower(&mut self, node: &ResolvedNode<'_>, owner: Option<&Arc<Provenance>>) -> R<()> {
+        self.lower_inner(node, owner).map_err(|mut error| {
+            for diagnostic in &mut error.diagnostics {
+                if diagnostic.component_path == "<root>" {
+                    diagnostic.component_path = owner.map_or_else(|| node.path.clone(), |p| p.component_path.clone());
+                    diagnostic.region = Some(owner.map_or(node.region, |p| p.assigned_region));
+                    diagnostic.source = owner.and_then(|p| p.source.clone());
+                    let bounds = match node.node {
+                        Node::FillRegion { region, .. } | Node::CarveRegion { region, .. } => *region,
+                        _ => node.region,
+                    };
+                    diagnostic.details.insert("local_bounds".into(), bounds.to_val());
+                }
+            }
+            error
+        })
+    }
+
+    fn lower_inner(&mut self, node: &ResolvedNode<'_>, owner: Option<&Arc<Provenance>>) -> R<()> {
         let own;
         let mut owner = owner;
         if let Node::Component(c) = node.node {
             own = Arc::new(Provenance {
                 component_path: node.path.clone(),
-                assigned_region: world_box(&node.region, &node.world_transforms),
+                assigned_region: world_box(&node.region, &node.world_transforms)?,
                 source: c.source.clone(),
             });
             for v in &c.validators {
@@ -108,22 +145,22 @@ impl Lowerer {
                 // No component above this leaf: it owns itself.
                 fallback = Arc::new(Provenance {
                     component_path: node.path.clone(),
-                    assigned_region: world_box(&node.region, &node.world_transforms),
+                    assigned_region: world_box(&node.region, &node.world_transforms)?,
                     source: None,
                 });
                 &fallback
             }
         };
         let transforms = &node.world_transforms;
-        let world_point = |local: Point| apply(node.region.min + local, transforms);
+        let world_point = |local: Point| apply(translated(node.region.min, local)?, transforms);
 
         match node.node {
             Node::PlaceBlock { pos, block, phase, stage } => {
                 let id = self.world_block(block, transforms);
-                self.push_op(*stage, *phase, OpKind::PlaceBlock, vec![BlockWrite { pos: world_point(*pos), block: id }], provenance, None);
+                self.push_op(*stage, *phase, OpKind::PlaceBlock, vec![BlockWrite { pos: world_point(*pos)?, block: id }], provenance, None);
             }
             Node::PlaceEntity { pos, entity } => {
-                let pos = world_point(*pos);
+                let pos = world_point(*pos)?;
                 if !provenance.assigned_region.contains_point(pos) {
                     return Err(Diagnostic::new("entity_component_overflow", "entity anchor is outside its component's assigned region", &provenance.component_path)
                         .with_region(provenance.assigned_region)
@@ -143,17 +180,38 @@ impl Lowerer {
                 });
             }
             Node::FillRegion { region, block, phase, stage } => {
+                let local = Region { min: translated(region.min, node.region.min)?, max: translated(region.max, node.region.min)? };
+                let placed = world_box(&local, transforms)?;
+                for (bounds, code) in [(self.root, "root_overflow"), (provenance.assigned_region, "component_overflow")] {
+                    if !bounds.contains_box(&placed) {
+                        let mut diagnostic = Diagnostic::new(code, "geometry bounds are outside assigned region", &provenance.component_path)
+                            .with_region(bounds).with_detail("offending_bounds", placed.to_val());
+                        diagnostic.source = provenance.source.clone();
+                        return Err(diagnostic.into());
+                    }
+                }
                 let id = self.world_block(block, transforms);
-                let writes = cells(region).map(|p| BlockWrite { pos: world_point(p), block: id }).collect();
+                let writes = cells(region).map(|p| Ok(BlockWrite { pos: world_point(p)?, block: id })).collect::<R<Vec<_>>>()?;
                 self.push_op(*stage, *phase, OpKind::FillRegion, writes, provenance, None);
             }
             Node::CarveRegion { region, stage } => {
-                let writes = cells(region).map(|p| BlockWrite { pos: world_point(p), block: BlockId::AIR }).collect();
+                let local = Region { min: translated(region.min, node.region.min)?, max: translated(region.max, node.region.min)? };
+                let placed = world_box(&local, transforms)?;
+                for (bounds, code) in [(self.root, "root_overflow"), (provenance.assigned_region, "component_overflow")] {
+                    if !bounds.contains_box(&placed) {
+                        let mut diagnostic = Diagnostic::new(code, "geometry bounds are outside assigned region", &provenance.component_path)
+                            .with_region(bounds).with_detail("offending_bounds", placed.to_val());
+                        diagnostic.source = provenance.source.clone();
+                        return Err(diagnostic.into());
+                    }
+                }
+                let writes = cells(region).map(|p| Ok(BlockWrite { pos: world_point(p)?, block: BlockId::AIR })).collect::<R<Vec<_>>>()?;
                 self.push_op(*stage, Phase::Carve, OpKind::CarveRegion, writes, provenance, None);
             }
             Node::PlaceAssembly { pos, name, size, blocks, stage } => {
                 let bounds = Region { min: Point::ZERO, max: *size };
-                let placed = world_box(&bounds.translated(node.region.min + *pos), transforms);
+                let offset = translated(node.region.min, *pos)?;
+                let placed = world_box(&Region { min: offset, max: translated(offset, *size)? }, transforms)?;
                 if !provenance.assigned_region.contains_box(&placed) {
                     return Err(Diagnostic::new("assembly_overflow", format!("assembly {name} bounds are outside the assigned region"), &provenance.component_path)
                         .with_region(provenance.assigned_region)
@@ -170,7 +228,7 @@ impl Lowerer {
                         return Err(Diagnostic::new("assembly_invalid", format!("assembly block {} is outside declared size", item.pos.list_str()), &provenance.component_path).into());
                     }
                     let id = self.world_block(&item.block, transforms);
-                    writes.push(BlockWrite { pos: world_point(*pos + item.pos), block: id });
+                    writes.push(BlockWrite { pos: world_point(translated(*pos, item.pos)?)?, block: id });
                 }
                 self.push_op(*stage, Phase::Fixture, OpKind::PlaceAssembly, writes, provenance, Some(name.clone()));
             }
@@ -204,6 +262,7 @@ fn cells(region: &Region) -> impl Iterator<Item = Point> + '_ {
 
 pub fn lower_all(root: &ResolvedNode<'_>) -> R<LoweringResult> {
     let mut lowerer = Lowerer {
+        root: root.region,
         blocks: BlockTable::new(),
         rotated: FxHashMap::default(),
         operations: Vec::new(),
@@ -302,5 +361,42 @@ mod tests {
         assert_eq!(py_mod_360(-30.0), 330.0);
         assert_eq!(py_mod_360(450.0), 90.0);
         assert!(py_mod_360(-360.0).is_sign_positive());
+    }
+
+    #[test]
+    fn rejects_bounds_before_expanding_fill_or_carve() {
+        for carve in [false, true] {
+            let region = size(i32::MAX, i32::MAX, i32::MAX);
+            let body = if carve { Node::CarveRegion { region, stage: 0 } } else {
+                Node::FillRegion { region, block: BlockSpec::new("minecraft:stone"), phase: Phase::Structure, stage: 0 }
+            };
+            let e = lower(&component("C", body), size(1, 1, 1)).unwrap_err();
+            assert_eq!(e.diagnostics[0].code, "root_overflow");
+            assert_eq!(e.diagnostics[0].component_path, "C");
+            assert!(e.diagnostics[0].details.contains_key("offending_bounds"));
+        }
+    }
+
+    #[test]
+    fn translated_and_rotated_component_bounds_are_checked() {
+        for rotation in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+            let body = component("Inner", Node::CarveRegion { region: size(3, 1, 1), stage: 0 });
+            let node = component("Outer", Node::Transform { translation: Point::new(2, 0, 2), rotation,
+                child_size: Point::new(2, 1, 2), child: Box::new(body) });
+            assert_eq!(lower(&node, size(8, 1, 8)).unwrap_err().diagnostics[0].code, "component_overflow");
+        }
+        let child = component("Inner", Node::CarveRegion { region: size(2, 1, 1), stage: 0 });
+        let node = Node::Split { axis: crate::model::Axis::X,
+            sizes: vec![crate::ir::SizeExpr::Fixed(1), crate::ir::SizeExpr::Fill],
+            children: vec![Node::Group { children: vec![] }, child] };
+        assert_eq!(lower(&node, size(2, 1, 1)).unwrap_err().diagnostics[0].code, "root_overflow");
+    }
+
+    #[test]
+    fn extreme_coordinates_return_errors() {
+        let region = Region { min: Point::new(i32::MIN, 0, 0), max: Point::new(i32::MAX, 1, 1) };
+        let node = component("C", Node::Transform { translation: Point::ZERO, rotation: Rotation::R180,
+            child_size: Point::new(1, 1, 1), child: Box::new(Node::CarveRegion { region, stage: 0 }) });
+        assert!(lower(&node, size(1, 1, 1)).is_err());
     }
 }

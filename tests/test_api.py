@@ -145,3 +145,49 @@ def test_unstaged_builds_have_no_stages(tmp_path):
     assert result.stages == [] and result.metadata.stage_delay_ticks is None
     write_build_outputs(result, tmp_path / "out.nbt")
     assert not list(tmp_path.glob("out.stage*.nbt"))
+
+
+@pytest.mark.parametrize("value", [-(2**63)-1, 2**63])
+@pytest.mark.parametrize("api", [build_source, evaluate_source])
+def test_nested_integer_range(value, api):
+    with pytest.raises(BuildError) as info:
+        api("def build(value): return value", props={"value": [True, {"n": value}]})
+    assert info.value.diagnostics[0].code == "invalid_props"
+    assert "props['value'][1]['n']" in info.value.diagnostics[0].message
+
+
+@pytest.mark.parametrize("value", [-(2**31)-1, 2**31])
+def test_root_integer_range(value):
+    with pytest.raises(BuildError) as info:
+        build_source("def build(): return group([])", root_size=Point(value, 1, 1))
+    assert info.value.diagnostics[0].code == "invalid_root_size"
+    assert "root_size.x" in info.value.diagnostics[0].message
+
+
+def test_integer_and_volume_boundaries():
+    values = [-(2**63), 2**63-1, True]
+    assert evaluate_source("def build(value): return value", props={"value": values}) == values
+    empty = "def build(): return group([])"
+    assert build_source(empty, root_size=Point(2**31-1, 1, 1)).summary()["block_count"] == 0
+    build_source(empty, root_size=Point(2, 2, 2), max_root_volume=8)
+    with pytest.raises(BuildError) as info:
+        build_source(empty, root_size=Point(2, 2, 2), max_root_volume=7)
+    assert info.value.diagnostics[0].code == "resource_limit"
+
+
+@pytest.mark.parametrize("source", [STAGED,
+    "def build(): return component('Empty', {}, group([]), min_size=[1,1,1])",
+    "def build(): return component('Entity', {}, place_entity([0,0,0], entity('minecraft:pig')), min_size=[1,1,1])",
+    "def build(): return component('Mixed', {}, group([place_block([0,0,0], block('minecraft:stone', {'a':'b'})), place_block([1,0,0], block('minecraft:stone', {}, {'test':1})), carve_region([2,0,0], [3,1,1])]), min_size=[4,1,1])",
+])
+def test_summary_keeps_python_views_lazy(source):
+    result = build_source(source)
+    summary = result.summary()
+    assert "voxels" not in result.volume.__dict__
+    assert "entities" not in result.__dict__
+    assert "_blocks" not in result.__dict__
+    counts = Counter(v.block.block_type for v in result.volume.voxels.values())
+    assert summary == {
+        "block_count": len(result.volume.voxels), "entity_count": len(result.entities),
+        "palette": [{"block": b, "count": c} for b, c in sorted(counts.items(), key=lambda item: (-item[1], item[0]))[:20]],
+    }

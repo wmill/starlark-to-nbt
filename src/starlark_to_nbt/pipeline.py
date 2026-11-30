@@ -108,6 +108,10 @@ class BuildResult:
             for phase, kind, writes, prov, assembly, sequence in self._handle.operations()
         ]
 
+    def summary(self) -> dict[str, Any]:
+        """Counts and top block types without materializing Python cells."""
+        return self._handle.summary()
+
     def write_structure_nbt(self, path: str | Path) -> None:
         try:
             self._handle.write_structure_nbt(Path(path))
@@ -137,28 +141,48 @@ def _loader(base_dir, loader_root, mounts) -> dict[str, Any]:
     }
 
 
+def _validate_integers(value: Any, path: str = "props") -> None:
+    if isinstance(value, bool):
+        return
+    if isinstance(value, int) and not -(2**63) <= value < 2**63:
+        raise BuildError([Diagnostic("invalid_props", f"{path} must be in signed 64-bit range [-9223372036854775808, 9223372036854775807]", "<root>")])
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _validate_integers(key, f"{path}.<key>")
+            _validate_integers(item, f"{path}[{key!r}]")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _validate_integers(item, f"{path}[{index}]")
+
+
 def build_source(source: str, entry: str = "build", props: dict[str, Any] | None = None,
                  root_size: Point | None = None, filename: str = "<input>",
                  base_dir: str | Path | None = None,
                  loader_root: str | Path | None = None,
-                 mounts: dict[str, str | Path] | None = None) -> BuildResult:
+                 mounts: dict[str, str | Path] | None = None, *,
+                 max_root_volume: int | None = None) -> BuildResult:
     """Build a script. Relative `load()`s resolve from `base_dir` (default
     `loader_root`). With `loader_root`, loads are confined to its `lib/` and
     to `mounts`, which map extra top-level names to outside directories."""
+    _validate_integers(props)
+    if root_size is not None:
+        for name, value in zip(("x", "y", "z"), root_size.to_list()):
+            if not -(2**31) <= value < 2**31:
+                raise BuildError([Diagnostic("invalid_root_size", f"root_size.{name} must be in signed 32-bit range [-2147483648, 2147483647]", "<root>")])
     try:
         handle = _core.build_source(source, filename, entry, props or {},
                                     root_size.to_list() if root_size else None,
-                                    **_loader(base_dir, loader_root, mounts))
+                                    max_root_volume=max_root_volume, **_loader(base_dir, loader_root, mounts))
     except _core.CoreBuildError as exc:
         raise _build_error(exc.args[0]) from None
     return BuildResult(handle)
 
 
 def build_file(path: str | Path, entry: str = "build", props: dict[str, Any] | None = None,
-               root_size: Point | None = None) -> BuildResult:
+               root_size: Point | None = None, *, max_root_volume: int | None = None) -> BuildResult:
     source_path = Path(path)
     return build_source(source_path.read_text(encoding="utf-8"), entry, props, root_size,
-                        filename=str(source_path), base_dir=source_path.resolve().parent)
+                        filename=str(source_path), base_dir=source_path.resolve().parent, max_root_volume=max_root_volume)
 
 
 def evaluate_source(source: str, filename: str = "<input>", entry: str = "build",
@@ -168,6 +192,7 @@ def evaluate_source(source: str, filename: str = "<input>", entry: str = "build"
                     mounts: dict[str, str | Path] | None = None) -> Any:
     """Evaluate a script's entry function and return its raw tagged-dict tree,
     unvalidated. Useful for probing helper functions from tests."""
+    _validate_integers(props)
     try:
         return _core.evaluate_source(source, filename, entry, props or {}, **_loader(base_dir, loader_root, mounts))
     except _core.CoreBuildError as exc:

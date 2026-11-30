@@ -115,8 +115,9 @@ fn resolve_node<'a>(
             let (mut min, mut max) = (region.min, region.max);
             for axis in Axis::ALL {
                 let (low, high) = amounts[axis.index()];
-                min = min.with(axis, min.get(axis) + low);
-                max = max.with(axis, max.get(axis) - high);
+                let overflow = || error("inset_collapsed", "inset coordinate overflow".into(), &path, region);
+                min = min.with(axis, min.get(axis).checked_add(low).ok_or_else(overflow)?);
+                max = max.with(axis, max.get(axis).checked_sub(high).ok_or_else(overflow)?);
             }
             let inner = Region::new(min, max).map_err(|e| {
                 error("inset_collapsed", format!("insets collapse assigned region: {e}"), &path, region)
@@ -191,14 +192,22 @@ fn resolve_node<'a>(
                     max: region.max.with(axis, cursor + extent as i32),
                 };
                 kids.push(resolve_node(child, child_region, &path, transforms, Label::Item(i))?);
-                cursor += (extent + gap) as i32;
+                if i + 1 < count as usize {
+                    cursor = i32::try_from(i64::from(cursor) + extent + gap)
+                        .map_err(|_| error("repeat_overflow", "repeat coordinate overflow".into(), &path, region))?;
+                }
             }
             Ok(leaf(path, kids))
         }
         Node::Transform { translation, rotation, child_size, child } => {
-            let origin = region.min + *translation;
+            let add = |a: Point, b: Point| -> R<Point> {
+                let axis = |a: i32, b: i32| a.checked_add(b).ok_or_else(|| error(
+                    "transform_overflow", "transform coordinate exceeds signed 32-bit range".into(), &path, region));
+                Ok(Point::new(axis(a.x, b.x)?, axis(a.y, b.y)?, axis(a.z, b.z)?))
+            };
+            let origin = add(region.min, *translation)?;
             let placed = Transform { translation: origin, rotation: *rotation, source_size: *child_size };
-            let footprint = Region { min: origin, max: origin + placed.footprint_size() };
+            let footprint = Region { min: origin, max: add(origin, placed.footprint_size())? };
             if !region.contains_box(&footprint) {
                 return Err(error(
                     "transform_overflow",

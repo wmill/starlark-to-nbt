@@ -61,11 +61,24 @@ pub fn root_size(node: &Node, props: &Dict) -> Result<Point, BuildError> {
 /// Everything after schema validation. `root_size` overrides the size
 /// derived from `props`, as Python's `root_size=` argument does.
 pub fn build(node: &Node, props: &Dict, root_size_override: Option<Point>) -> Result<BuildResult, BuildError> {
+    build_with_options(node, props, root_size_override, BuildOptions::default())
+}
+
+#[derive(Default, Clone, Copy)]
+pub struct BuildOptions {
+    pub max_root_volume: Option<u64>,
+}
+
+pub fn build_with_options(node: &Node, props: &Dict, root_size_override: Option<Point>, options: BuildOptions) -> Result<BuildResult, BuildError> {
     let size = match root_size_override {
         Some(size) => size,
         None => root_size(node, props)?,
     };
     let root = Region::from_size(size, Point::ZERO).map_err(|m| fail("invalid_box", m, "<root>"))?;
+    let volume = (size.x as u128) * (size.y as u128) * (size.z as u128);
+    if options.max_root_volume.is_some_and(|limit| volume > u128::from(limit)) {
+        return Err(fail("resource_limit", format!("root volume {volume} exceeds maximum {}", options.max_root_volume.unwrap()), "<root>"));
+    }
     finish_build(node, root)
 }
 
@@ -114,5 +127,16 @@ mod tests {
         assert_eq!(root_size(&sized, &props(r#"{"width": "x", "height": 1, "length": 1}"#)).unwrap_err().diagnostics[0].code, "invalid_root_size");
         let e = build(&component(None), &Dict::new(), Some(Point::new(0, 1, 1))).unwrap_err();
         assert_eq!((e.diagnostics[0].code, e.diagnostics[0].component_path.as_str()), ("invalid_box", "<root>"));
+    }
+
+    #[test]
+    fn volume_limit_runs_before_layout_and_uses_wide_arithmetic() {
+        let node = component(Some(Point::new(2, 2, 2)));
+        assert!(build_with_options(&node, &Dict::new(), None, BuildOptions { max_root_volume: Some(8) }).is_ok());
+        let err = build_with_options(&node, &Dict::new(), None, BuildOptions { max_root_volume: Some(7) }).unwrap_err();
+        assert_eq!(err.diagnostics[0].code, "resource_limit");
+        let err = build_with_options(&node, &Dict::new(), Some(Point::new(i32::MAX, i32::MAX, i32::MAX)),
+            BuildOptions { max_root_volume: Some(u64::MAX) }).unwrap_err();
+        assert_eq!(err.diagnostics[0].code, "resource_limit");
     }
 }

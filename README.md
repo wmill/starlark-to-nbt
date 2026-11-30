@@ -46,3 +46,26 @@ preserves terrain.
 form suitable for LLM prompting.
 
 Run the tests with `uv run pytest` and `cargo test --workspace`.
+
+The Python `build_source` and `build_file` APIs accept the optional keyword-only
+`max_root_volume=None`. A supplied limit is checked immediately after selecting
+the root size, before layout or lowering, with a `resource_limit` diagnostic.
+Existing Rust `pipeline::build` remains unlimited; use `build_with_options` and
+`BuildOptions { max_root_volume: Some(limit) }` to impose a limit.
+Fill/carve world bounds are validated before cell expansion, reporting
+`root_overflow` or `component_overflow` with offending bounds and provenance.
+Unrepresentable coordinates are rejected. Invalid builds can report fewer
+diagnostics because lowering stops before execution.
+
+Python root dimensions must fit signed 32-bit integers (-2147483648 through
+2147483647); integers recursively inside props must fit signed 64-bit integers
+(-9223372036854775808 through 9223372036854775807). Violations raise `BuildError`
+with `invalid_root_size` or `invalid_props` and a field path. Booleans retain their
+existing behavior. The same props check applies to `evaluate_source`.
+
+`BuildResult.summary()` returns `block_count`, `entity_count`, and `palette`
+without materializing lazy Python voxels or entities. Explicit air is counted;
+untouched cells are omitted. The palette aggregates states and NBT by block name,
+orders by descending count then ascending name, and returns at most 20 entries.
+Existing lazy views and deterministic NBT outputs remain available and unchanged.
+No cumulative write limit is imposed; callers must still bound time and memory.

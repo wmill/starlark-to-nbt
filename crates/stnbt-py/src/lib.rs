@@ -121,6 +121,23 @@ impl Build {
 
 #[pymethods]
 impl Build {
+    fn summary(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let mut counts = BTreeMap::<String, i64>::new();
+        for voxel in self.result.volume.voxels.values() {
+            *counts.entry(self.result.blocks.get(voxel.block).block_type.clone()).or_default() += 1;
+        }
+        let mut palette: Vec<_> = counts.into_iter().collect();
+        palette.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let value = Val::Dict(Dict::from([
+            ("block_count".into(), Val::Int(self.result.volume.voxels.len() as i64)),
+            ("entity_count".into(), Val::Int(self.result.volume.entities.len() as i64)),
+            ("palette".into(), Val::List(palette.into_iter().take(20).map(|(block, count)| Val::Dict(Dict::from([
+                ("block".into(), Val::Str(block)), ("count".into(), Val::Int(count))
+            ]))).collect())),
+        ]));
+        Ok(convert::from_val(py, &value)?.unbind())
+    }
+
     /// `(min, max)` of the root box.
     fn bounds(&self) -> ([i32; 3], [i32; 3]) {
         let b = self.result.volume.bounds;
@@ -242,12 +259,12 @@ fn evaluate_source<'py>(
 
 /// Evaluate, validate, and build. Raises `CoreBuildError(diagnostics)`.
 #[pyfunction]
-#[pyo3(signature = (source, filename, entry, props, root_size=None, base_dir=None, loader_root=None, mounts=None))]
+#[pyo3(signature = (source, filename, entry, props, root_size=None, base_dir=None, loader_root=None, mounts=None, *, max_root_volume=None))]
 #[allow(clippy::too_many_arguments)]
 fn build_source(
     py: Python<'_>, source: &str, filename: &str, entry: &str, props: &Bound<'_, PyAny>,
     root_size: Option<[i32; 3]>, base_dir: Option<PathBuf>, loader_root: Option<PathBuf>,
-    mounts: Option<BTreeMap<String, PathBuf>>,
+    mounts: Option<BTreeMap<String, PathBuf>>, max_root_volume: Option<u64>,
 ) -> PyResult<Build> {
     let props = props_dict(props)?;
     let opts = load_options(base_dir, loader_root, mounts);
@@ -255,7 +272,7 @@ fn build_source(
     let built = py.detach(|| -> Result<_, BuildError> {
         let tree = stnbt_core::eval::evaluate_source(source, filename, entry, &props, &opts)?;
         let node = stnbt_core::schema::parse_node(&tree, Some(filename))?;
-        let result = stnbt_core::pipeline::build(&node, &props, size)?;
+        let result = stnbt_core::pipeline::build_with_options(&node, &props, size, stnbt_core::pipeline::BuildOptions { max_root_volume })?;
         Ok((node, result))
     });
     let (node, result) = built.map_err(|e| core_error(py, &e))?;
