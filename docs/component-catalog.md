@@ -186,6 +186,14 @@ benches, shutters) face +Z at rotation 0. In a wall at `z = l - 1` facing
 outward/south, use rotation 0; in a wall at `z = 0`, rotate 180; for `x = 0`
 (west-facing) use 90; for `x = w - 1` (east-facing) use 270.
 
+**Door panels sit on one face of the wall.** A door or open trapdoor is a thin
+panel against the face of its cell *opposite* its `facing` state, so a door
+with `facing: "south"` hugs the north face. `SingleDoor`, `DoubleDoor`, and
+`ShutteredWindow` take `side="outside"` (default: flush with the outer, +Z
+face at rotation 0) or `side="inside"` (flush with the inner face, recessed
+from outside). Hand-placed doors in an outward-facing south wall therefore
+use `facing: "north"` to sit flush with the exterior.
+
 **Fixtures need empty space.** Furniture sits on top of floors (one Y above the
 floor fill) and errors if a solid block is in the way.
 
@@ -213,10 +221,10 @@ them builds standalone. `lib/showcase.star` builds any single component:
 
 | Component | Size | Notes |
 |---|---|---|
-| `SingleDoor(material="minecraft:oak_door")` | `[1, 2, 1]` | Atomic two-half door. |
-| `DoubleDoor(material="minecraft:oak_door")` | `[2, 2, 1]` | Mirrored hinges. |
+| `SingleDoor(material="minecraft:oak_door", side="outside")` | `[1, 2, 1]` | Atomic two-half door, hinge on +X; panel flush with the `side` face (`"outside"` = +Z, `"inside"` = -Z). |
+| `DoubleDoor(material="minecraft:oak_door", side="outside")` | `[2, 2, 1]` | Mirrored hinges on the outer jambs; `side` as for `SingleDoor`. |
 | `Window(width=1, height=2, pane="minecraft:glass_pane")` | `[width, height, 1]` | Glass panes. |
-| `ShutteredWindow(width=1, height=2, glazing="minecraft:glass", shutter="minecraft:oak_trapdoor")` | `[width+2, height, 1]` | Open-trapdoor shutters flank full-block glazing. |
+| `ShutteredWindow(width=1, height=2, glazing="minecraft:glass", shutter="minecraft:oak_trapdoor", side="outside")` | `[width+2, height, 1]` | Open-trapdoor shutters flank full-block glazing, flush with the `side` face. |
 | `Archway(width, height, stair="minecraft:stone_brick_stairs")` | `[width, height, 1]` | Carved opening, upside-down stair corners; needs >= 3x3. |
 
 ### `lib/roofs.star` (sit on y=0 of their region; place above walls)

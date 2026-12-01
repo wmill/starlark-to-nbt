@@ -78,10 +78,11 @@ def test_cottage_composes_library_components_via_load(tmp_path):
     assert result.volume.bounds.size == Point(13, 13, 11)
     door_lower = result.volume.block_at(Point(6, 1, 10))
     assert door_lower.block_type == "minecraft:oak_door"
-    # East shuttered window went through a 270-degree turn: south -> east.
+    # East shuttered window went through a 270-degree turn: north -> west, so the
+    # open trapdoors hug the east (outside) face of the wall.
     east_shutters = [v for p, v in result.volume.voxels.items()
                      if v.block.block_type == "minecraft:oak_trapdoor" and p.x == 12]
-    assert east_shutters and all(v.block.block_state["facing"] == "east" for v in east_shutters)
+    assert east_shutters and all(v.block.block_state["facing"] == "west" for v in east_shutters)
     paths = {op.provenance.component_path for op in result.operations}
     assert any("TimberFrameWall" in path for path in paths)
     assert any("GableRoof" in path for path in paths)
@@ -106,7 +107,8 @@ def test_medieval_manor_matches_reference_scale_profile_and_interior(tmp_path):
     lower = result.volume.block_at(Point(3, 1, 8))
     upper = result.volume.block_at(Point(3, 2, 8))
     assert lower.block_type == upper.block_type == "minecraft:oak_door"
-    assert lower.block_state["facing"] == upper.block_state["facing"] == "west"
+    # Flush with the outer (west) face: the panel hugs the side opposite `facing`.
+    assert lower.block_state["facing"] == upper.block_state["facing"] == "east"
     assert lower.block_state["half"] == "lower"
     assert upper.block_state["half"] == "upper"
     assert result.volume.block_at(Point(10, 4, 8)).block_type == "minecraft:oak_stairs"
@@ -284,7 +286,7 @@ def test_frontier_gate_and_stone_pass_defenses_are_aligned():
     frontier = build_file(EXAMPLES / "frontier_outpost.star")
     gate = frontier.volume.block_at(Point(13, 1, 28))
     assert gate.block_type == "minecraft:dark_oak_door"
-    assert gate.block_state["facing"] == "south"
+    assert gate.block_state["facing"] == "north"  # panel flush with the outer (south) face
     assert frontier.volume.block_at(Point(13, 0, 17)).block_type == "minecraft:coarse_dirt"
     assert frontier.metadata.ground_level == 1
     assert frontier.metadata.y_offset == -1

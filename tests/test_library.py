@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from starlark_to_nbt.pipeline import build_file
+from starlark_to_nbt.pipeline import build_file, build_source
 from starlark_to_nbt.model import BuildError, Point
 
 SHOWCASE = Path(__file__).parents[1] / "lib" / "showcase.star"
@@ -91,6 +91,46 @@ def test_shuttered_window_uses_full_block_glazing_between_trapdoors():
         assert glazing.block_state == {}
         assert window.volume.block_at(Point(0, y, 0)).block_type == "minecraft:oak_trapdoor"
         assert window.volume.block_at(Point(2, y, 0)).block_type == "minecraft:oak_trapdoor"
+
+
+def _opening(call: str, size: tuple[int, int, int]):
+    source = (
+        'load("../lib/openings.star", "SingleDoor", "DoubleDoor", "ShutteredWindow")\n'
+        "def build():\n"
+        f"    return {call}\n"
+    )
+    root = SHOWCASE.parents[1]
+    return build_source(source, root_size=Point(*size), base_dir=root / "examples", loader_root=root)
+
+
+def _states(result, block_type: str) -> dict[Point, dict[str, str]]:
+    return {p: v.block.block_state for p, v in result.volume.voxels.items() if v.block.block_type == block_type}
+
+
+# A door panel or open trapdoor hugs the face opposite its `facing`: north-facing
+# panels sit on the +Z (outside) face of their cell, south-facing on the -Z face.
+@pytest.mark.parametrize(("side", "facing"), [("outside", "north"), ("inside", "south")])
+def test_door_panels_sit_flush_with_chosen_side_hinged_on_plus_x(side, facing):
+    single = _states(_opening(f'SingleDoor(side="{side}")', (1, 2, 1)), "minecraft:oak_door")
+    assert {s["facing"] for s in single.values()} == {facing}
+    # Looking along `facing`, "left" is east for south and west for north.
+    assert {s["hinge"] for s in single.values()} == {"left" if facing == "south" else "right"}
+
+    double = _states(_opening(f'DoubleDoor(side="{side}")', (2, 2, 1)), "minecraft:oak_door")
+    assert {s["facing"] for s in double.values()} == {facing}
+    west, east = ("right", "left") if facing == "south" else ("left", "right")
+    assert {double[Point(0, y, 0)]["hinge"] for y in range(2)} == {west}
+    assert {double[Point(1, y, 0)]["hinge"] for y in range(2)} == {east}
+
+    shutters = _states(_opening(f'ShutteredWindow(side="{side}")', (3, 2, 1)), "minecraft:oak_trapdoor")
+    assert len(shutters) == 4 and {s["facing"] for s in shutters.values()} == {facing}
+
+
+def test_door_defaults_flush_with_outside_and_rejects_unknown_side():
+    door = build_file(SHOWCASE, props={"name": "SingleDoor"})
+    assert {v.block.block_state["facing"] for v in door.volume.voxels.values() if v.block.block_type.endswith("_door")} == {"north"}
+    with pytest.raises(BuildError, match="side must be"):
+        _opening('SingleDoor(side="middle")', (1, 2, 1))
 
 
 def test_footbridge_rails_connect_along_run_and_to_deck():
