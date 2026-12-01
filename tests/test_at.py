@@ -53,11 +53,12 @@ def test_at_invalid_inputs(expression, code):
 
 
 @pytest.mark.parametrize("name,digest", [
-    ("cottage", "1678c24bc780d4dc7ed1c558e2e841152a192ec9126e5b0207c4bfc30b69da94"),
+    ("cottage", "6914c8defb576bcb5fa9fafd924366a66f6b3cff1b874e774d1cbcfc7725f93f"),
     ("market_square", "5bff934fcdbe156b1d8a4726382f31cbb71808d82fbdb7d9d4ed1f309d444181"),
 ])
 def test_converted_examples_preserve_reference_nbt(tmp_path, name, digest):
-    # Baselines captured from the original explicit-transform examples. They
+    # Baselines captured from the original explicit-transform examples (cottage
+    # re-pinned when doors and shutters moved flush with the outside face). They
     # hash the decompressed payload, so a gzip level change doesn't move them
     # (the original gzip-level-9 file digests were aa9a8b99... and 9e7b5f79...).
     result = build_file(ROOT / "examples" / f"{name}.star")
