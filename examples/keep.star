@@ -1,9 +1,6 @@
 # Castle keep: the large stress build. Exercises nested transforms at all four
 # rotations, y-axis repeat, assemblies, carves through sibling components, and
 # a few thousand block writes.
-#
-#   uv run starlark-to-nbt build examples/keep.star \
-#     --output keep.nbt --debug-dir build/keep
 
 load("../lib/structural.star", "Foundation", "Floor", "WindowedWall")
 load("../lib/openings.star", "Archway", "DoubleDoor", "SingleDoor")

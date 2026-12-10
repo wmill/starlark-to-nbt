@@ -1,8 +1,6 @@
 # Garden nook: an open pergola sheltering a bench and a glowing standing sign
 # that reads "Designed by Claude ☺", with a path and raised flower beds at the
 # entrance. The grass pad occupies local Y=0, so ground level is 1.
-#   uv run starlark-to-nbt build examples/claude_pergola.star \
-#     --output build/claude_pergola.nbt --debug-dir build/claude_pergola
 
 load("../lib/outdoor.star", "Pergola", "Path", "FlowerBed")
 load("../lib/fixtures.star", "Sign", "Bench", "LanternPost")

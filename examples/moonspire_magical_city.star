@@ -1,11 +1,7 @@
 # Moonspire, the City of Starlight: a magical city on a luminous stone island.
 #
-# Build with:
-#   uv run starlark-to-nbt build examples/moonspire_magical_city.star \
-#     --output build/moonspire_magical_city.nbt
-#
 # Preserves the original generated city, including its furnishings and signs.
-# Local walking level is y=10; the placement sidecar supplies y_offset=-10.
+# Local walking level is y=10, so its metadata gives y_offset=-10.
 # The voxel dictionary resolves decorative overwrites before emitting blocks;
 # library doors carve their openings and furnishings are placed afterward.
 

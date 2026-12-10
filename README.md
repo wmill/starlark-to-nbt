@@ -35,6 +35,13 @@ cargo run --release -p stnbt-cli -- build examples/church.star --output church.n
 uv run starlark-to-nbt build lib/showcase.star --arg name=GableRoof --output roof.nbt
 ```
 
+`--arg name=value` passes a keyword prop to the entry function; ints, floats,
+and `true`/`false` are auto-coerced. Every build also writes a deterministic
+`<stem>.meta.json` beside the structure with the root's `ground_level` and
+`y_offset`. Builds that use install stages (`stage=`) additionally write
+`<stem>.stage<N>.nbt` per stage, and their `.meta.json` gains `stages` and
+`stage_delay_ticks`.
+
 Coordinates use `+X` east, `+Y` up, and `+Z` south. Boxes are half-open. The
 executor runs `STRUCTURE`, `CARVE`, then `FIXTURE` operations; identical
 structural rewrites are permitted, conflicting solid overlaps fail with

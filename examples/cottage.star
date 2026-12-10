@@ -1,8 +1,5 @@
 # Timber-framed cottage composed from the component library. This is the
-# reference example of load()-based composition:
-#
-#   uv run starlark-to-nbt build examples/cottage.star \
-#     --output cottage.nbt --debug-dir build/cottage
+# reference example of load()-based composition.
 
 load("../lib/structural.star", "Foundation", "TimberFrameWall")
 load("../lib/openings.star", "SingleDoor", "Window", "ShutteredWindow")

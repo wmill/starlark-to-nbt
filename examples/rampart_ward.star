@@ -3,9 +3,6 @@
 # guest houses, round trees, and a well. Showcases the RampartWall,
 # RampartTower, GuestHouse, and RoundTree components added alongside the
 # library's existing BattlementWall/SquareTower/Tree family.
-#
-#   uv run starlark-to-nbt build examples/rampart_ward.star \
-#     --output rampart_ward.nbt --debug-dir build/rampart_ward
 
 load("../lib/fortifications.star", "RampartWall", "RampartTower")
 load("../lib/dwellings.star", "GuestHouse")

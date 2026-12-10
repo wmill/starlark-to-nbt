@@ -7,8 +7,8 @@ reusable component library in `lib/`.
 ## How a script runs
 
 A script defines a `build(...)` entry function returning a single node tree.
-Arguments arrive as keyword props (`--arg name=value` on the CLI; ints, floats,
-and `true`/`false` are auto-coerced). The root region size is taken from
+Arguments arrive as keyword props, each overriding that parameter's default.
+The root region size is taken from
 `width`/`height`/`length` props if all three are present, otherwise from the
 root component's `min_size`.
 
@@ -27,13 +27,10 @@ def build(width=9, wall_height=4):
 
 The root component may declare `metadata={"ground_level": n}`. Ground level is
 the local Y coordinate that should align with the terrain walking plane. The
-build companion metadata derives `y_offset = -ground_level`; metadata describes
-placement but never shifts generated coordinates automatically. If omitted,
-ground level defaults to 0. Metadata is only valid on the root component.
-
-Every CLI build writes a deterministic companion beside the structure. For
-`demo.nbt`, `demo.meta.json` contains both `ground_level` and `y_offset`. The NBT
-itself remains a standard Minecraft structure with no custom metadata tags.
+build reports it alongside `y_offset = -ground_level`, which placement applies;
+metadata describes placement but never shifts generated coordinates. If omitted,
+ground level defaults to 0. Metadata is only valid on the root component. The
+structure itself stays a standard Minecraft structure with no custom tags.
 
 ## Coordinates and geometry
 
@@ -77,10 +74,10 @@ operations `stage=N` (0..63, default 0) on `place_block`, `fill_region`,
   then every phase of stage 1, and so on. The overlap rules above apply
   within a stage. A write may replace **any** cell last written by an
   earlier stage, so a later stage can swap a placeholder for the real block.
-- A build that uses more than one stage writes one extra structure NBT per
-  stage (`OUT.stage<N>.nbt`, each the root box's size) holding just the cells
-  that stage wrote. `OUT.meta.json` gains `stages` (in install order) and
-  `stage_delay_ticks`. The main NBT still holds the finished state, for
+- A build that uses more than one stage also produces one structure per
+  stage (each the root box's size) holding just the cells that stage wrote,
+  and its metadata gains `stages` (in install order) and
+  `stage_delay_ticks`. The main structure still holds the finished state, for
   previews and inspection; pasting it in one go is exactly what staging avoids.
 - Placement tools put the stages down in order, `stage_delay_ticks` server
   ticks apart (root `metadata={"stage_delay_ticks": n}`, 1..100, default 2).
