@@ -58,6 +58,10 @@ inspect the world before retrying, especially when entities are included.
   and a later stage may replace an earlier stage's placeholder.
 - Doors/windows carve their own holes. Furniture belongs above floors.
 - Untouched cells preserve terrain; explicitly carved air clears it on placement.
+- On uneven sites, compile with `ground` (the placement tool surveys the
+  footprint) and take `ground=None` in the entry: `ground[x][z]` is each
+  column's walking height relative to the placement y. `lib/terrain.star`
+  drapes paths over it and runs posts and foundations down to it (topic `terrain`).
 - Starlark supports functions, loops, and comprehensions; no while or recursion.
   Math builtins (`isqrt`, `round`, `sqrt`, `sin`, `cos`, `PI`, ...) are bound;
   use `lib/shapes.star` for circles, cylinders, and domes.
@@ -69,7 +73,7 @@ Call `get_starlark_docs(component="GableRoof")` for an import, exact signature,
 size, orientation, and constraints. Or select a topic:
 `dsl`, `composition`, `errors`, `components`, `structural`, `openings`, `roofs`,
 `fixtures`, `outdoor`, `dwellings`, `fortifications`, `dungeons`, `redstone`,
-`random`, or `full`. `quickstart` returns this guide.
+`random`, `terrain`, or `full`. `quickstart` returns this guide.
 
 On failure, fix the first distinct error using its component path, bounds,
 and coordinate samples, then compile again. A successful compile followed by

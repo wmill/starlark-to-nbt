@@ -392,6 +392,42 @@ cycle = random_cycle()
 roll = random_number(cycle)
 ```
 
+### `lib/terrain.star` (follow uneven ground)
+
+A build placed on real terrain can take the site's heights as a prop (the
+placement tooling can survey the footprint and pass them). `ground[x][z]`,
+indexed by root-local x/z before placement rotation, is the terrain's
+walking-plane height relative to the placement Y, or `None` where unknown.
+With the root's `ground_level = G`, column (x, z)'s walking surface is local y
+`G + ground[x][z]` and its top ground block is one below. Default the parameter
+(`ground=None`, meaning flat) so the script still builds standalone, and pick
+`G` with `ground_level_for` so the lowest column stays inside the root.
+
+```python
+load("../lib/terrain.star", "fill_to_ground", "ground_level_for", "ground_range")
+
+def build(ground=None):
+    g = ground_level_for(ground, depth=2)          # room for 2 ground blocks everywhere
+    floor = g + ground_range(ground)[1]            # level with the highest column
+    return component(name="Terrace", props={}, min_size=[9, floor + 6, 9],
+        metadata={"ground_level": g}, body=group([
+            fill_to_ground(ground, g, floor, block("minecraft:cobblestone"), 9, 9),
+        ]))
+```
+
+| Helper | Returns | Notes |
+|---|---|---|
+| `ground_at(ground, x, z, default=0)` | int | Height of one column; `default` when `ground` is None, the column is outside it, or unknown. |
+| `ground_range(ground)` | `[lowest, highest]` | Known heights only; `[0, 0]` for flat ground. |
+| `ground_level_for(ground, depth=1)` | int | Smallest `ground_level` that keeps `depth` ground blocks of every column at y >= 0. |
+| `ground_window(ground, x0, z0, width, length)` | grid | The part of the grid under a child placed at `(x0, z0)` without rotation (unknown outside). |
+| `posts_to_ground(ground, ground_level, columns, top_y, block_spec, embed=1)` | group | Posts at `[x, z]` columns from `embed` blocks into the ground up to `top_y` (exclusive): stilts, piers, fence posts. |
+| `fill_to_ground(ground, ground_level, top_y, block_spec, width, length, x0=0, z0=0, embed=1)` | group | Fill every column of an area down into the ground: foundations, terraces, plinths. |
+
+| Component | Size | Notes |
+|---|---|---|
+| `DrapedPath(ground, ground_level, width=None, length=None, material="minecraft:dirt_path", headroom=0)` | `[grid width, ground_level + highest + headroom, grid length]` | Replaces each column's top ground block; unknown columns are skipped. Flat (`ground=None`) needs `width`/`length`. `headroom` carves air above to clear grass, and cuts anything else there too. Use `ground_window` to drape over part of a larger grid. |
+
 ### `lib/dwellings.star`
 
 Composite residential buildings assembled from `structural.star` /

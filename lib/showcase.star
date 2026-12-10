@@ -10,8 +10,13 @@ load("fixtures.star", "Bench", "Chair", "Table", "Bed", "BookshelfWall", "Firepl
 load("outdoor.star", "Well", "FenceRing", "Path", "Tree", "RoundTree", "CropPlot", "FlowerBed", "MarketStall", "HayBaleStack", "Pergola", "Horse")
 load("fortifications.star", "BattlementWall", "SquareTower", "Portcullis", "Gatehouse", "Drawbridge", "PalisadeWall", "PalisadeGate", "Watchtower", "RampartWall", "RampartTower")
 load("dwellings.star", "GuestHouse")
+load("terrain.star", "DrapedPath", "ground_level_for")
 load("dungeons.star", "BspDungeon")
 load("redstone.star", "RedstoneTorch", "RedstoneWallTorch", "RedstoneWire", "RedstoneLamp", "RedstoneBlock", "Lever", "Button", "PressurePlate", "WeightedPressurePlate", "Repeater", "Comparator", "Observer", "Piston", "Dispenser", "Dropper", "Hopper", "NoteBlock", "TargetBlock", "DaylightDetector", "CopperBulb", "RedstoneLine", "VerticalRedstone", "NotGate", "OrGate", "NorGate", "NandGate", "AndGate", "XorGate", "XnorGate", "RedstoneClock", "HopperClock", "TFlipFlop", "PulseExtender", "LampMatrix", "PistonTrapdoor", "PistonDoor", "ItemSorter")
+
+
+# A small slope for terrain-following components: ground[x][z], one unknown column.
+SAMPLE_GROUND = [[0, 1, 1, 2, 3], [0, 0, 1, None, 2], [-1, 0, 1, 1, 2]]
 
 
 def showcase(name):
@@ -225,6 +230,8 @@ def showcase(name):
         return PistonDoor()
     elif name == "ItemSorter":
         return ItemSorter()
+    elif name == "DrapedPath":
+        return DrapedPath(SAMPLE_GROUND, ground_level_for(SAMPLE_GROUND))
     else:
         fail("unknown component %s" % name)
 
@@ -237,7 +244,7 @@ COMPONENT_NAMES = [
     "Bench", "Chair", "Table", "Bed", "BookshelfWall", "Fireplace", "LanternPost", "Chest", "Barrel", "Furnace", "Sign", "WallSign", "Carpet", "Ladder", "DiningTable", "KitchenCounter",
     "Well", "FenceRing", "Path", "Tree", "RoundTree", "CropPlot", "FlowerBed", "MarketStall", "HayBaleStack", "Pergola", "Horse",
     "BattlementWall", "SquareTower", "Portcullis", "Gatehouse", "Drawbridge", "PalisadeWall", "PalisadeGate", "Watchtower", "RampartWall", "RampartTower",
-    "GuestHouse", "BspDungeon",
+    "GuestHouse", "BspDungeon", "DrapedPath",
     "RedstoneTorch", "RedstoneWallTorch", "RedstoneWire", "RedstoneLamp", "RedstoneBlock", "Lever", "Button", "PressurePlate", "WeightedPressurePlate", "Repeater", "Comparator", "Observer", "Piston", "Dispenser", "Dropper", "Hopper", "NoteBlock", "TargetBlock", "DaylightDetector", "CopperBulb",
     "RedstoneLine", "VerticalRedstone",
     "NotGate", "OrGate", "NorGate", "NandGate", "AndGate", "XorGate", "XnorGate",
