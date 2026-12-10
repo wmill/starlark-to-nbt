@@ -1380,6 +1380,38 @@
       "nbt_bytes": 701,
       "nbt_sha256": "f973064daba35782d56b72e36f7d706e95a2d0e8e69182f3ddc78d782a23681c"
     },
+    "showcase/DrapedPath": {
+      "meta": {
+        "ground_level": 0,
+        "y_offset": 0
+      },
+      "nbt_bytes": 624,
+      "nbt_sha256": "b4eac7556dbc7612f033f417aef4fa11ef7c4596f5c57142ebf6abe02a797bbc"
+    },
+    "showcase/DrapedPath@180": {
+      "meta": {
+        "ground_level": 0,
+        "y_offset": 0
+      },
+      "nbt_bytes": 624,
+      "nbt_sha256": "38a6e906358c11714686a046048302910f3f007b2099cbdff717f7e1435f3ff5"
+    },
+    "showcase/DrapedPath@270": {
+      "meta": {
+        "ground_level": 0,
+        "y_offset": 0
+      },
+      "nbt_bytes": 624,
+      "nbt_sha256": "138c4e652b96bd0173a0b61bbcbd2e8775797c30a625e54ee14aa3043c7259ec"
+    },
+    "showcase/DrapedPath@90": {
+      "meta": {
+        "ground_level": 0,
+        "y_offset": 0
+      },
+      "nbt_bytes": 624,
+      "nbt_sha256": "aeeb3727025f59221fa3fe44f3d9e9c9548bdab18ed7bf2509ed143640df9dcd"
+    },
     "showcase/Drawbridge": {
       "meta": {
         "ground_level": 0,

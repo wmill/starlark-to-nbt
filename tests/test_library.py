@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from starlark_to_nbt.pipeline import build_file, build_source
+from starlark_to_nbt.pipeline import build_file, build_source, evaluate_source
 from starlark_to_nbt.model import BuildError, Point
 
 SHOWCASE = Path(__file__).parents[1] / "lib" / "showcase.star"
@@ -497,3 +497,65 @@ def test_rounded_cuboid_zero_radius_is_box(tmp_path, rounding):
         encoding="utf-8",
     )
     assert len(build_file(source).volume.voxels) == 8
+
+
+TERRAIN_LOAD = ('load("../lib/terrain.star", "DrapedPath", "fill_to_ground", "ground_at", "ground_level_for", '
+                '"ground_range", "ground_window", "posts_to_ground")\n')
+
+
+def _terrain(body: str, props: dict | None = None):
+    root = SHOWCASE.parents[1]
+    return build_source(TERRAIN_LOAD + body, props=props, base_dir=root / "examples", loader_root=root)
+
+
+def test_draped_path_replaces_each_columns_top_ground_block():
+    result = build_file(SHOWCASE, props={"name": "DrapedPath"})
+    # SAMPLE_GROUND's lowest height is -1, so ground_level is 2 and column heights map to y = 1 + height.
+    ground = [[0, 1, 1, 2, 3], [0, 0, 1, None, 2], [-1, 0, 1, 1, 2]]
+    paths = {p for p, v in result.volume.voxels.items() if v.block.block_type == "minecraft:dirt_path"}
+    expected = {Point(x, 1 + h, z) for x, column in enumerate(ground) for z, h in enumerate(column) if h is not None}
+    assert paths == expected
+    assert result.volume.bounds.size == Point(3, 5, 5)
+
+
+def test_ground_helpers_handle_flat_unknown_and_windows():
+    script = """
+def build(ground=None):
+    checks = [
+        ground_at(ground, 0, 0), ground_at(ground, 9, 9, -7), ground_at(None, 0, 0),
+        ground_range(ground), ground_range(None), ground_level_for(ground), ground_level_for(ground, depth=3),
+        ground_window(ground, 1, 1, 2, 2),
+    ]
+    return component(name="Probe", props={"checks": checks}, min_size=[1, 1, 1], body=group([]))
+"""
+    # The checks travel in the root component's props; read them back from the evaluated tree.
+    root = SHOWCASE.parents[1]
+    tree = evaluate_source(TERRAIN_LOAD + script, props={"ground": [[2, None, 4], [-3, 5, 6]]},
+                           base_dir=root / "examples", loader_root=root)
+    assert tree["props"]["checks"] == [2, -7, 0, [-3, 6], [0, 0], 4, 6, [[5, 6], [None, None]]]
+
+
+def test_posts_and_fill_reach_down_into_the_ground():
+    script = """
+def build(ground=None):
+    g = ground_level_for(ground, depth=2)
+    return component(name="Deck", props={}, min_size=[2, 8, 2], body=group([
+        posts_to_ground(ground, g, [[0, 0], [1, 1]], 6, block("minecraft:oak_log")),
+        fill_to_ground(ground, g, 3, block("minecraft:cobblestone"), 1, 1, x0=1, z0=0),
+    ]))
+"""
+    result = _terrain(script, {"ground": [[0, 0], [-1, 2]]})
+    voxels = result.volume.voxels
+    # ground_level = 2 - (-1) = 3; posts start one block into the ground (y = 3 + height - 1).
+    assert {p.y for p in voxels if (p.x, p.z) == (0, 0)} == set(range(2, 6))
+    assert {p.y for p in voxels if (p.x, p.z) == (1, 1)} == set(range(4, 6))
+    assert {p.y for p in voxels if (p.x, p.z) == (1, 0)} == {1, 2}
+
+
+def test_draped_path_flat_needs_a_size_and_too_low_ground_level_is_an_error():
+    flat = _terrain('def build():\n    return DrapedPath(None, 1, width=2, length=3)\n')
+    assert {p.y for p in flat.volume.voxels} == {0} and len(flat.volume.voxels) == 6
+    with pytest.raises(BuildError, match="width and length"):
+        _terrain('def build():\n    return DrapedPath(None, 1)\n')
+    with pytest.raises(BuildError):
+        _terrain('def build(ground=None):\n    return DrapedPath(ground, 0)\n', {"ground": [[-2]]})
